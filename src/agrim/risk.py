@@ -2,8 +2,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
 
-from menuyield.models import MerchantStatus
-from menuyield.schemas import MerchantSignals
+from agrim.models import MerchantStatus
+from agrim.schemas import MerchantSignals
 
 SEVERITY = {
     MerchantStatus.active: 0,

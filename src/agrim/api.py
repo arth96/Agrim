@@ -7,18 +7,18 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.engine import Engine
 
-from menuyield.config import Settings
-from menuyield.db import init_db, make_engine, session_factory
-from menuyield.errors import (
+from agrim.config import Settings
+from agrim.db import init_db, make_engine, session_factory
+from agrim.errors import (
+    AgrimError,
     ConflictError,
     InsufficientCapacityError,
-    MenuYieldError,
     MerchantHoldError,
     NotFoundError,
     NothingToRedeemError,
 )
-from menuyield.models import utcnow
-from menuyield.schemas import (
+from agrim.models import utcnow
+from agrim.schemas import (
     CorporateIn,
     CorporateOut,
     CoverageOut,
@@ -27,16 +27,16 @@ from menuyield.schemas import (
     ExpiryOut,
     GrantIn,
     GrantOut,
+    MerchantIn,
+    MerchantOut,
     MerchantSignals,
     RedemptionIn,
     RedemptionOut,
-    RestaurantIn,
-    RestaurantOut,
     TrancheIn,
     TrancheOut,
     WalletOut,
 )
-from menuyield.service import CapacityService
+from agrim.service import CapacityService
 
 _STATUS_BY_ERROR = {
     NotFoundError: 404,
@@ -68,35 +68,35 @@ def create_app(
         with factory() as session:
             yield CapacityService(session, clock=clock)
 
-    app = FastAPI(title="MenuYield", version="0.1.0", dependencies=[Depends(require_admin)])
+    app = FastAPI(title="Agrim", version="0.1.0", dependencies=[Depends(require_admin)])
 
-    @app.exception_handler(MenuYieldError)
-    def _domain_error(_request: Request, exc: MenuYieldError) -> JSONResponse:
+    @app.exception_handler(AgrimError)
+    def _domain_error(_request: Request, exc: AgrimError) -> JSONResponse:
         status = next((code for cls, code in _STATUS_BY_ERROR.items() if isinstance(exc, cls)), 400)
         return JSONResponse(status_code=status, content={"error": type(exc).__name__, "detail": str(exc)})
 
-    @app.post("/restaurants", response_model=RestaurantOut, status_code=201)
-    def onboard_restaurant(data: RestaurantIn, service: CapacityService = Depends(get_service)):
-        return service.onboard_restaurant(data)
+    @app.post("/merchants", response_model=MerchantOut, status_code=201)
+    def onboard_merchant(data: MerchantIn, service: CapacityService = Depends(get_service)):
+        return service.onboard_merchant(data)
 
-    @app.post("/restaurants/{restaurant_id}/tranches", response_model=TrancheOut, status_code=201)
+    @app.post("/merchants/{merchant_id}/tranches", response_model=TrancheOut, status_code=201)
     def advance(
-        restaurant_id: uuid.UUID,
+        merchant_id: uuid.UUID,
         data: TrancheIn,
         idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=200),
         service: CapacityService = Depends(get_service),
     ):
-        return service.advance(restaurant_id, data, idempotency_key)
+        return service.advance(merchant_id, data, idempotency_key)
 
-    @app.post("/restaurants/{restaurant_id}/signals", response_model=RestaurantOut)
+    @app.post("/merchants/{merchant_id}/signals", response_model=MerchantOut)
     def apply_signals(
-        restaurant_id: uuid.UUID, data: MerchantSignals, service: CapacityService = Depends(get_service)
+        merchant_id: uuid.UUID, data: MerchantSignals, service: CapacityService = Depends(get_service)
     ):
-        return service.apply_signals(restaurant_id, data)
+        return service.apply_signals(merchant_id, data)
 
-    @app.post("/restaurants/{restaurant_id}/reinstate", response_model=RestaurantOut)
-    def reinstate(restaurant_id: uuid.UUID, service: CapacityService = Depends(get_service)):
-        return service.reinstate(restaurant_id)
+    @app.post("/merchants/{merchant_id}/reinstate", response_model=MerchantOut)
+    def reinstate(merchant_id: uuid.UUID, service: CapacityService = Depends(get_service)):
+        return service.reinstate(merchant_id)
 
     @app.post("/corporates", response_model=CorporateOut, status_code=201)
     def add_corporate(data: CorporateIn, service: CapacityService = Depends(get_service)):

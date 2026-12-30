@@ -1,6 +1,6 @@
 # Competitive Landscape — India (as of December 2026)
 
-**Bottom line:** No company is visibly doing the full MenuYield model in India: buying restaurant dining credit in bulk with institutional capital and reselling it to corporates. Adjacent players each cover one piece, and the same model is live globally (inKind in the US, Mezza in Miami and Dubai). The opening is real but likely 12–24 months wide.
+**Bottom line:** No company is visibly doing the full Agrim model in India: buying restaurant dining credit in bulk with institutional capital and reselling it to corporates. Adjacent players each cover one piece, and the same model is live globally (inKind in the US, Mezza in Miami and Dubai). The opening is real but likely 12–24 months wide.
 
 This is based on public web sources. Stealth or very early startups would not show up.
 
@@ -61,7 +61,7 @@ This is based on public web sources. Stealth or very early startups would not sh
 3. **Mezza enters India from Dubai.** Experienced founder and a funded, proven playbook.
 4. **Swiggy or Zomato bundle dining credit** into their corporate and dining-out products.
 
-## 5. Where MenuYield wins
+## 5. Where Agrim wins
 
 - **Restaurant pitch:** "Swiggy's lending partner charges 18% a year. We charge no interest. You repay in food, which costs you about 35 paise per rupee of credit."
 - **Corporate-first:** none of the capital players sells to corporates, and none of the corporate players brings capital.

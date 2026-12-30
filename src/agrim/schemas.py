@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from menuyield.models import MerchantStatus
+from agrim.models import MerchantStatus
 
 MINUTES_PER_DAY = 24 * 60
 
@@ -15,8 +15,9 @@ def _require_aware(*values: datetime) -> None:
             raise ValueError("datetimes must be timezone-aware")
 
 
-class RestaurantIn(BaseModel):
+class MerchantIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
+    category: str = Field(default="restaurant", pattern=r"^[a-z][a-z_]{1,31}$")
     ondc_provider_id: str = Field(min_length=1, max_length=255)
     commission_bps: int = Field(default=400, ge=0, le=10_000)
 
@@ -73,13 +74,13 @@ class GrantIn(BaseModel):
 class RedemptionIn(BaseModel):
     idempotency_key: str = Field(min_length=1, max_length=255)
     employee_id: uuid.UUID
-    restaurant_id: uuid.UUID
+    merchant_id: uuid.UUID
     bill_amount: int = Field(gt=0)
     max_wallet_amount: Optional[int] = Field(default=None, ge=0)
 
 
 class MerchantSignals(BaseModel):
-    """Daily risk inputs for one restaurant, from POS heartbeats and order outcomes."""
+    """Daily risk inputs for one merchant, from POS heartbeats and order outcomes."""
 
     last_heartbeat_at: datetime
     orders: int = Field(ge=0)
@@ -98,9 +99,10 @@ class _Out(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class RestaurantOut(_Out):
+class MerchantOut(_Out):
     id: uuid.UUID
     name: str
+    category: str
     ondc_provider_id: str
     commission_bps: int
     status: MerchantStatus
@@ -120,7 +122,7 @@ class EmployeeOut(_Out):
 
 class TrancheOut(_Out):
     id: uuid.UUID
-    restaurant_id: uuid.UUID
+    merchant_id: uuid.UUID
     face_value: int
     cost: int
     remaining_face: int
@@ -151,7 +153,7 @@ class RedemptionOut(_Out):
     id: uuid.UUID
     idempotency_key: str
     employee_id: uuid.UUID
-    restaurant_id: uuid.UUID
+    merchant_id: uuid.UUID
     bill_amount: int
     wallet_amount: int
     upsell_amount: int

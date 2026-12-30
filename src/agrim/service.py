@@ -7,34 +7,34 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from menuyield import ledger as acct
-from menuyield.errors import (
+from agrim import ledger as acct
+from agrim.errors import (
     ConflictError,
     InsufficientCapacityError,
     MerchantHoldError,
     NotFoundError,
     NothingToRedeemError,
 )
-from menuyield.ledger import Ledger
-from menuyield.models import (
+from agrim.ledger import Ledger
+from agrim.models import (
     Corporate,
     Employee,
     Grant,
+    Merchant,
     MerchantStatus,
     Redemption,
     RedemptionLeg,
-    Restaurant,
     Tranche,
     utcnow,
 )
-from menuyield.risk import SEVERITY, RiskPolicy, assess
-from menuyield.schemas import (
+from agrim.risk import SEVERITY, RiskPolicy, assess
+from agrim.schemas import (
     CorporateIn,
     EmployeeIn,
     GrantIn,
+    MerchantIn,
     MerchantSignals,
     RedemptionIn,
-    RestaurantIn,
     TrancheIn,
 )
 
@@ -55,9 +55,9 @@ class Coverage:
 
 
 class CapacityService:
-    """Buy restaurant capacity, sell it to corporates as employee credit, and settle redemptions.
+    """Buy merchant capacity, sell it to corporates as employee credit, and settle redemptions.
 
-    Restaurants are paid cash up front for tranches of menu face value. Corporates pay for grants
+    Merchants are paid cash up front for tranches of service face value. Corporates pay for grants
     of face value to employees. A redemption burns grant face against tranche face one-for-one,
     recognises revenue and cost pro rata, and charges commission on whatever the employee tops up.
     """
@@ -77,20 +77,21 @@ class CapacityService:
     def ledger(self) -> Ledger:
         return self._ledger
 
-    def onboard_restaurant(self, data: RestaurantIn) -> Restaurant:
+    def onboard_merchant(self, data: MerchantIn) -> Merchant:
         existing = self._session.scalar(
-            select(Restaurant).where(Restaurant.ondc_provider_id == data.ondc_provider_id)
+            select(Merchant).where(Merchant.ondc_provider_id == data.ondc_provider_id)
         )
         if existing is not None:
-            raise ConflictError("restaurant already onboarded")
-        restaurant = Restaurant(
+            raise ConflictError("merchant already onboarded")
+        merchant = Merchant(
             name=data.name,
+            category=data.category,
             ondc_provider_id=data.ondc_provider_id,
             commission_bps=data.commission_bps,
         )
-        self._session.add(restaurant)
+        self._session.add(merchant)
         self._session.commit()
-        return restaurant
+        return merchant
 
     def add_corporate(self, data: CorporateIn) -> Corporate:
         existing = self._session.scalar(select(Corporate).where(Corporate.name == data.name))
@@ -116,17 +117,17 @@ class CapacityService:
         self._session.commit()
         return employee
 
-    def advance(self, restaurant_id: uuid.UUID, data: TrancheIn, idempotency_key: str) -> Tranche:
+    def advance(self, merchant_id: uuid.UUID, data: TrancheIn, idempotency_key: str) -> Tranche:
         key = f"advance:{idempotency_key}"
         replay = self._replay(Tranche, key)
         if replay is not None:
-            if replay.restaurant_id != restaurant_id or replay.face_value != data.face_value:
+            if replay.merchant_id != merchant_id or replay.face_value != data.face_value:
                 raise ConflictError("idempotency key reused for a different advance")
             return replay
 
-        restaurant = self._require(Restaurant, restaurant_id)
-        if restaurant.status is not MerchantStatus.active:
-            raise MerchantHoldError(f"restaurant is on {restaurant.status.value}")
+        merchant = self._require(Merchant, merchant_id)
+        if merchant.status is not MerchantStatus.active:
+            raise MerchantHoldError(f"merchant is on {merchant.status.value}")
 
         entry = self._ledger.post(
             key,
@@ -134,12 +135,12 @@ class CapacityService:
             [
                 (acct.PREPAID_CAPACITY, data.cost),
                 (acct.CASH, -data.cost),
-                (acct.merchant_capacity(restaurant.id), data.face_value),
+                (acct.merchant_capacity(merchant.id), data.face_value),
                 (acct.UNALLOCATED_CREDIT, -data.face_value),
             ],
         )
         tranche = Tranche(
-            restaurant_id=restaurant.id,
+            merchant_id=merchant.id,
             entry_id=entry.id,
             face_value=data.face_value,
             cost=data.cost,
@@ -204,7 +205,7 @@ class CapacityService:
         if existing is not None:
             if (
                 existing.employee_id != data.employee_id
-                or existing.restaurant_id != data.restaurant_id
+                or existing.merchant_id != data.merchant_id
                 or existing.bill_amount != data.bill_amount
             ):
                 raise ConflictError("idempotency key reused for a different redemption")
@@ -212,12 +213,12 @@ class CapacityService:
 
         now = self._clock()
         employee = self._require(Employee, data.employee_id)
-        restaurant = self._require(Restaurant, data.restaurant_id)
-        if restaurant.status is MerchantStatus.suspended:
-            raise MerchantHoldError("restaurant is suspended")
+        merchant = self._require(Merchant, data.merchant_id)
+        if merchant.status is MerchantStatus.suspended:
+            raise MerchantHoldError("merchant is suspended")
 
         grants = self._live_grants(employee.id, now)
-        tranches = [t for t in self._live_tranches(restaurant.id, now) if _in_window(t, now)]
+        tranches = [t for t in self._live_tranches(merchant.id, now) if _in_window(t, now)]
         limit = data.bill_amount
         if data.max_wallet_amount is not None:
             limit = min(limit, data.max_wallet_amount)
@@ -227,7 +228,7 @@ class CapacityService:
             sum(t.remaining_face for t in tranches),
         )
         if wallet_amount == 0:
-            raise NothingToRedeemError("no live credit or no open capacity for this restaurant")
+            raise NothingToRedeemError("no live credit or no open capacity for this merchant")
 
         slices = _match(grants, tranches, wallet_amount)
         revenue = 0
@@ -239,25 +240,25 @@ class CapacityService:
             tranche.redeemed_face += face
 
         upsell = data.bill_amount - wallet_amount
-        commission = upsell * restaurant.commission_bps // 10_000
+        commission = upsell * merchant.commission_bps // 10_000
         entry = self._ledger.post(
             f"redeem:{data.idempotency_key}",
             "redeem",
             [
                 (acct.wallet(employee.id), wallet_amount),
-                (acct.merchant_capacity(restaurant.id), -wallet_amount),
+                (acct.merchant_capacity(merchant.id), -wallet_amount),
                 (acct.DEFERRED_REVENUE, revenue),
                 (acct.REDEMPTION_REVENUE, -revenue),
                 (acct.REDEMPTION_COST, cost),
                 (acct.PREPAID_CAPACITY, -cost),
-                (acct.merchant_receivable(restaurant.id), commission),
+                (acct.merchant_receivable(merchant.id), commission),
                 (acct.COMMISSION_REVENUE, -commission),
             ],
         )
         redemption = Redemption(
             idempotency_key=data.idempotency_key,
             employee_id=employee.id,
-            restaurant_id=restaurant.id,
+            merchant_id=merchant.id,
             entry_id=entry.id,
             bill_amount=data.bill_amount,
             wallet_amount=wallet_amount,
@@ -303,7 +304,7 @@ class CapacityService:
         return total
 
     def expire_tranches(self) -> int:
-        """Close unredeemed capacity and turn its unrecovered cost into a cash claim on the restaurant."""
+        """Close unredeemed capacity and turn its unrecovered cost into a cash claim on the merchant."""
         now = self._clock()
         expired = self._session.scalars(
             select(Tranche)
@@ -322,8 +323,8 @@ class CapacityService:
                 "expire_tranche",
                 [
                     (acct.UNALLOCATED_CREDIT, face),
-                    (acct.merchant_capacity(tranche.restaurant_id), -face),
-                    (acct.merchant_receivable(tranche.restaurant_id), unrecovered),
+                    (acct.merchant_capacity(tranche.merchant_id), -face),
+                    (acct.merchant_receivable(tranche.merchant_id), unrecovered),
                     (acct.PREPAID_CAPACITY, -unrecovered),
                 ],
             )
@@ -332,22 +333,22 @@ class CapacityService:
         self._session.commit()
         return total
 
-    def apply_signals(self, restaurant_id: uuid.UUID, signals: MerchantSignals) -> Restaurant:
-        """Escalate a restaurant's status from risk signals. De-escalation is a manual review."""
-        restaurant = self._require(Restaurant, restaurant_id)
+    def apply_signals(self, merchant_id: uuid.UUID, signals: MerchantSignals) -> Merchant:
+        """Escalate a merchant's status from risk signals. De-escalation is a manual review."""
+        merchant = self._require(Merchant, merchant_id)
         status, reason = assess(signals, self._clock(), self._risk_policy)
-        if SEVERITY[status] > SEVERITY[restaurant.status]:
-            restaurant.status = status
-            restaurant.status_reason = reason
+        if SEVERITY[status] > SEVERITY[merchant.status]:
+            merchant.status = status
+            merchant.status_reason = reason
             self._session.commit()
-        return restaurant
+        return merchant
 
-    def reinstate(self, restaurant_id: uuid.UUID) -> Restaurant:
-        restaurant = self._require(Restaurant, restaurant_id)
-        restaurant.status = MerchantStatus.active
-        restaurant.status_reason = None
+    def reinstate(self, merchant_id: uuid.UUID) -> Merchant:
+        merchant = self._require(Merchant, merchant_id)
+        merchant.status = MerchantStatus.active
+        merchant.status_reason = None
         self._session.commit()
-        return restaurant
+        return merchant
 
     def coverage(self) -> Coverage:
         return Coverage(
@@ -370,12 +371,12 @@ class CapacityService:
             )
         )
 
-    def _live_tranches(self, restaurant_id: uuid.UUID, now: datetime) -> List[Tranche]:
+    def _live_tranches(self, merchant_id: uuid.UUID, now: datetime) -> List[Tranche]:
         return list(
             self._session.scalars(
                 select(Tranche)
                 .where(
-                    Tranche.restaurant_id == restaurant_id,
+                    Tranche.merchant_id == merchant_id,
                     Tranche.starts_at <= now,
                     Tranche.expires_at > now,
                     Tranche.face_value > Tranche.redeemed_face + Tranche.expired_face,

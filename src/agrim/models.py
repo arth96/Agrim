@@ -100,18 +100,19 @@ class Posting(Base):
     account: Mapped[Account] = relationship()
 
 
-class Restaurant(Base):
-    __tablename__ = "restaurants"
+class Merchant(Base):
+    __tablename__ = "merchants"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(128))
+    category: Mapped[str] = mapped_column(String(32), index=True)
     ondc_provider_id: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     commission_bps: Mapped[int] = mapped_column(Integer)
     status: Mapped[MerchantStatus] = mapped_column(_enum(MerchantStatus), default=MerchantStatus.active)
     status_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
-    tranches: Mapped[List["Tranche"]] = relationship(back_populates="restaurant")
+    tranches: Mapped[List["Tranche"]] = relationship(back_populates="merchant")
 
 
 class Corporate(Base):
@@ -133,7 +134,7 @@ class Employee(Base):
 
 
 class Tranche(Base):
-    """Capacity bought from a restaurant: `cost` paid in cash for `face_value` of menu credit."""
+    """Capacity bought from a merchant: `cost` paid in cash for `face_value` of service credit."""
 
     __tablename__ = "tranches"
     __table_args__ = (
@@ -142,7 +143,7 @@ class Tranche(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    restaurant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurants.id"), index=True)
+    merchant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("merchants.id"), index=True)
     entry_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("journal_entries.id"), unique=True)
     face_value: Mapped[int] = mapped_column(BigInteger)
     cost: Mapped[int] = mapped_column(BigInteger)
@@ -155,7 +156,7 @@ class Tranche(Base):
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
-    restaurant: Mapped[Restaurant] = relationship(back_populates="tranches")
+    merchant: Mapped[Merchant] = relationship(back_populates="tranches")
 
     @property
     def remaining_face(self) -> int:
@@ -193,7 +194,7 @@ class Redemption(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     idempotency_key: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employees.id"), index=True)
-    restaurant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurants.id"), index=True)
+    merchant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("merchants.id"), index=True)
     entry_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("journal_entries.id"), unique=True)
     bill_amount: Mapped[int] = mapped_column(BigInteger)
     wallet_amount: Mapped[int] = mapped_column(BigInteger)

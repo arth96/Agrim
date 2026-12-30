@@ -1,6 +1,6 @@
 import pytest
 
-from menuyield.ondc.signing import (
+from agrim.ondc.signing import (
     KeyId,
     SignatureError,
     generate_keypair,
@@ -11,7 +11,7 @@ from menuyield.ondc.signing import (
 )
 
 NOW = 1_794_000_000
-SENDER = KeyId(subscriber_id="buyer.menuyield.in", unique_key_id="k1")
+SENDER = KeyId(subscriber_id="buyer.agrim.in", unique_key_id="k1")
 BODY = b'{"context":{"action":"confirm","domain":"ONDC:RET11"},"message":{}}'
 
 
@@ -29,7 +29,7 @@ def test_round_trip(keys):
     private_key, public_key = keys
     header = sign(BODY, SENDER, private_key, now=NOW)
 
-    assert 'keyId="buyer.menuyield.in|k1|ed25519"' in header
+    assert 'keyId="buyer.agrim.in|k1|ed25519"' in header
     assert verify(BODY, header, _lookup(public_key), now=NOW + 10) == SENDER
 
 

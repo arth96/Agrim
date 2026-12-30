@@ -4,9 +4,9 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi.testclient import TestClient
 
-from menuyield.api import create_app
-from menuyield.config import Settings
-from menuyield.db import make_engine
+from agrim.api import create_app
+from agrim.config import Settings
+from agrim.db import make_engine
 
 IST = ZoneInfo("Asia/Kolkata")
 NOW = datetime(2026, 11, 3, 16, 0, tzinfo=IST)
@@ -25,15 +25,15 @@ def client():
 
 
 def _setup(client):
-    restaurant = client.post(
-        "/restaurants", json={"name": "Indigo", "ondc_provider_id": "petpooja:indigo"}
+    merchant = client.post(
+        "/merchants", json={"name": "Indigo", "ondc_provider_id": "petpooja:indigo"}
     ).json()
     corporate = client.post("/corporates", json={"name": "Acme Bank"}).json()
     employee = client.post(
         "/employees", json={"corporate_id": corporate["id"], "external_ref": "emp-1"}
     ).json()
     tranche = client.post(
-        f"/restaurants/{restaurant['id']}/tranches",
+        f"/merchants/{merchant['id']}/tranches",
         headers={"Idempotency-Key": "adv-1"},
         json={
             "face_value": 100_000,
@@ -49,7 +49,7 @@ def _setup(client):
         json={"face_value": 80_000, "price": 50_400, "expires_at": (NOW + timedelta(days=30)).isoformat()},
     )
     assert grant.status_code == 201, grant.text
-    return restaurant, employee
+    return merchant, employee
 
 
 def test_rejects_missing_admin_token():
@@ -59,14 +59,14 @@ def test_rejects_missing_admin_token():
 
 
 def test_redeem_over_http(client):
-    restaurant, employee = _setup(client)
+    merchant, employee = _setup(client)
 
     response = client.post(
         "/redemptions",
         json={
             "idempotency_key": "ondc-txn-1",
             "employee_id": employee["id"],
-            "restaurant_id": restaurant["id"],
+            "merchant_id": merchant["id"],
             "bill_amount": 100_000,
         },
     )
@@ -86,7 +86,7 @@ def test_redeem_over_http(client):
 
 
 def test_domain_errors_map_to_http_status(client):
-    restaurant, employee = _setup(client)
+    merchant, employee = _setup(client)
 
     over_grant = client.post(
         f"/employees/{employee['id']}/grants",
@@ -97,7 +97,7 @@ def test_domain_errors_map_to_http_status(client):
     assert over_grant.json()["error"] == "InsufficientCapacityError"
 
     client.post(
-        f"/restaurants/{restaurant['id']}/signals",
+        f"/merchants/{merchant['id']}/signals",
         json={"last_heartbeat_at": (NOW - timedelta(days=3)).isoformat(), "orders": 0, "cancelled_orders": 0},
     )
     held = client.post(
@@ -105,19 +105,66 @@ def test_domain_errors_map_to_http_status(client):
         json={
             "idempotency_key": "ondc-txn-2",
             "employee_id": employee["id"],
-            "restaurant_id": restaurant["id"],
+            "merchant_id": merchant["id"],
             "bill_amount": 1_000,
         },
     )
     assert held.status_code == 423
 
 
+def test_non_restaurant_merchant_redeems_like_any_other(client):
+    spa = client.post(
+        "/merchants", json={"name": "Kaya Spa", "category": "spa", "ondc_provider_id": "kaya:bandra"}
+    )
+    assert spa.status_code == 201
+    assert spa.json()["category"] == "spa"
+    corporate = client.post("/corporates", json={"name": "Wellness Co"}).json()
+    employee = client.post(
+        "/employees", json={"corporate_id": corporate["id"], "external_ref": "emp-9"}
+    ).json()
+    client.post(
+        f"/merchants/{spa.json()['id']}/tranches",
+        headers={"Idempotency-Key": "spa-adv"},
+        json={
+            "face_value": 50_000,
+            "cost": 30_000,
+            "starts_at": (NOW - timedelta(days=1)).isoformat(),
+            "expires_at": (NOW + timedelta(days=30)).isoformat(),
+        },
+    )
+    client.post(
+        f"/employees/{employee['id']}/grants",
+        headers={"Idempotency-Key": "spa-grant"},
+        json={"face_value": 20_000, "price": 13_000, "expires_at": (NOW + timedelta(days=30)).isoformat()},
+    )
+
+    massage = client.post(
+        "/redemptions",
+        json={
+            "idempotency_key": "spa-visit-1",
+            "employee_id": employee["id"],
+            "merchant_id": spa.json()["id"],
+            "bill_amount": 15_000,
+        },
+    )
+
+    assert massage.status_code == 200, massage.text
+    assert massage.json()["wallet_amount"] == 15_000
+
+
+def test_rejects_invalid_merchant_category(client):
+    response = client.post(
+        "/merchants", json={"name": "X", "category": "Not A Category!", "ondc_provider_id": "x:1"}
+    )
+    assert response.status_code == 422
+
+
 def test_idempotency_key_header_required(client):
-    restaurant = client.post(
-        "/restaurants", json={"name": "Bastian", "ondc_provider_id": "petpooja:bastian"}
+    merchant = client.post(
+        "/merchants", json={"name": "Bastian", "ondc_provider_id": "petpooja:bastian"}
     ).json()
     response = client.post(
-        f"/restaurants/{restaurant['id']}/tranches",
+        f"/merchants/{merchant['id']}/tranches",
         json={
             "face_value": 100,
             "cost": 60,

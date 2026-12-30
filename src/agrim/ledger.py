@@ -5,8 +5,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from menuyield.errors import UnbalancedEntryError
-from menuyield.models import Account, JournalEntry, Posting, Unit
+from agrim.errors import UnbalancedEntryError
+from agrim.models import Account, JournalEntry, Posting, Unit
 
 CASH = "inr:cash"
 PREPAID_CAPACITY = "inr:prepaid_capacity"
@@ -23,16 +23,16 @@ ACCOUNT_UNITS = {
 }
 
 
-def merchant_capacity(restaurant_id: uuid.UUID) -> str:
-    return f"credit:merchant:{restaurant_id}"
+def merchant_capacity(merchant_id: uuid.UUID) -> str:
+    return f"credit:merchant:{merchant_id}"
 
 
 def wallet(employee_id: uuid.UUID) -> str:
     return f"credit:wallet:{employee_id}"
 
 
-def merchant_receivable(restaurant_id: uuid.UUID) -> str:
-    return f"inr:receivable:{restaurant_id}"
+def merchant_receivable(merchant_id: uuid.UUID) -> str:
+    return f"inr:receivable:{merchant_id}"
 
 
 Line = Tuple[str, int]
@@ -41,7 +41,7 @@ Line = Tuple[str, int]
 class Ledger:
     """Append-only double-entry journal. Every entry balances to zero per unit.
 
-    The unit of an account is its code prefix: `inr:` is rupees, `credit:` is menu face value.
+    The unit of an account is its code prefix: `inr:` is rupees, `credit:` is service face value.
     Both are stored in paise. The ledger never commits; callers own the transaction.
     """
 

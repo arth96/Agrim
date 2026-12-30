@@ -1,7 +1,7 @@
 [project]
-name = "menuyield"
+name = "agrim"
 version = "0.1.0"
-description = "Prepaid restaurant capacity for corporate dining: ledger, wallet credits, redemption, ONDC signing."
+description = "Prepaid merchant capacity for corporate dining: ledger, wallet credits, redemption, ONDC signing."
 requires-python = ">=3.9"
 dependencies = [
     "sqlalchemy>=2.0",
@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.scripts]
-menuyield = "menuyield.cli:main"
+agrim = "agrim.cli:main"
 
 [project.optional-dependencies]
 dev = [

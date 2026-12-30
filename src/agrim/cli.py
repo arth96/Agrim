@@ -4,7 +4,7 @@ from typing import List, Optional
 
 
 def main(argv: Optional[List[str]] = None) -> None:
-    parser = argparse.ArgumentParser(prog="menuyield")
+    parser = argparse.ArgumentParser(prog="agrim")
     commands = parser.add_subparsers(dest="command", required=True)
 
     serve = commands.add_parser("serve", help="run the API server")
@@ -18,9 +18,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     if args.command == "serve":
         import uvicorn
 
-        uvicorn.run("menuyield.main:app", host=args.host, port=args.port, reload=args.reload)
+        uvicorn.run("agrim.main:app", host=args.host, port=args.port, reload=args.reload)
     elif args.command == "keygen":
-        from menuyield.ondc.signing import generate_keypair
+        from agrim.ondc.signing import generate_keypair
 
         print(json.dumps(generate_keypair(), indent=2))
 

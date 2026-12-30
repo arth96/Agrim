@@ -3,12 +3,12 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from menuyield.models import Base
+from agrim.models import Base
 
 _MEMORY_URLS = {"sqlite://", "sqlite:///:memory:"}
 
 
-def make_engine(url: str = "sqlite:///menuyield.db") -> Engine:
+def make_engine(url: str = "sqlite:///agrim.db") -> Engine:
     kwargs: dict = {}
     if url in _MEMORY_URLS:
         kwargs["poolclass"] = StaticPool
